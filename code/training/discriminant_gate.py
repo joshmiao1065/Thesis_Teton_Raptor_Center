@@ -3,7 +3,7 @@
 A "gate" here is a single direction in embedding space, built with plain vector arithmetic (no
 gradient training): `direction = mean(real calls) [- mean(false positives)]`. Scoring a new
 embedding is a dot product with that direction. This is deliberately low-capacity compared to a
-trained head (`training/rescorer.py`): the only free choice is a decision threshold, so it is much
+trained head: the only free choice is a decision threshold, so it is much
 harder to overfit to the specific false positives used to build it, and cross-validation checks that
 directly by rebuilding the direction from a different subset each fold and scoring only what that
 fold's direction never saw.
@@ -17,8 +17,7 @@ def build_direction(real_vecs, false_vecs=None):
     """A unit-norm direction: `mean(real_vecs)`, or `mean(real_vecs) - mean(false_vecs)` if
     `false_vecs` is given. Without `false_vecs` this is a plain nearest-prototype direction (how
     similar something is to typical real calls); with it, a discriminant direction that also points
-    away from typical false positives, which generally separates the two groups better (see
-    `training/01_rescorer_evaluation.py`'s sibling `training/06_discriminant_cv.py` notebook)."""
+    away from typical false positives, which generally separates the two groups better."""
     d = real_vecs.mean(0)
     if false_vecs is not None:
         d = d - false_vecs.mean(0)

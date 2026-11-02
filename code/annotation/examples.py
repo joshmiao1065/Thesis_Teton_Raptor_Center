@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from annotation.sampling import PAD, Site, cx_events
-from training.rescorer import CODES
+from data_processing.features import CODES
 
 BINS = [(0.6, 1.01), (0.35, 0.6), (0.2, 0.35), (0.1, 0.2)]  # ConvNeXT probability bins, high to low
 HOURS = [(5, 8), (18, 22)]  # dawn and dusk, where the boreal and goshawk detections concentrate

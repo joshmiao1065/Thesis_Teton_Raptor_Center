@@ -5,7 +5,6 @@ of context. Items are drawn from strata that answer the thesis questions:
 
 * ``cx_*``   ConvNeXT baseline detections, by species and confidence bin (precision of the baseline)
 * ``bn_*``   BirdNET detections, split into agreeing with ConvNeXT or not (who is right when they differ)
-* ``hd_*``   windows the rescorer heads flag but neither model does (do the heads find real calls?)
 * ``nt_*``   ConvNeXT windows just below the 0.1 threshold (what the threshold misses)
 * ``rnd_*``  random windows nobody flagged, by time of day (how many calls no method finds)
 * ``ctl_*``  human-confirmed calls (Kaleidoscope manual IDs), as positive controls
@@ -20,12 +19,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from data_processing.paths import INTERMEDIATE, KALEIDOSCOPE, MURIE_AUDIO, REGION_AUDIO
-from training.rescorer import CODES, Rescorer, gate
+from data_processing.features import CODES
+from data_processing.paths import FEATURES, INTERMEDIATE, KALEIDOSCOPE, MURIE_AUDIO, REGION_AUDIO
 
 PAD = 3.5  # seconds of context before and after the focal window
-HEAD = "m_all_raw/hard_mlp"  # rescorer head used to look for calls the models miss
-GATE = 0.001
 HOUR_BINS = {"night": (22, 4), "dawn": (4, 8), "day": (8, 18), "dusk": (18, 22)}
 
 
@@ -38,12 +35,12 @@ def item_id(site, rel, a, d):
 
 
 class Site:
-    """ConvNeXT windows (1 s hop), BirdNET windows (3 s hop) and head scores of one recording site."""
+    """ConvNeXT windows (1 s hop) and BirdNET windows (3 s hop) of one recording site."""
 
     def __init__(self, name):
         self.name = name
-        fdir = INTERMEDIATE / "features" / name
-        self.rels, fid, start, P, maxnon, emb, tl = [], [], [], [], [], [], []
+        fdir = FEATURES / name
+        self.rels, fid, start, P, maxnon = [], [], [], [], []
         for i, f in enumerate(sorted(fdir.glob("*.npz"))):
             z = np.load(f)
             self.rels.append(f.stem.replace("__", "/") + ".wav")
@@ -52,15 +49,10 @@ class Site:
             start.append(z["start_s"].astype(np.float32))
             P.append(1 / (1 + np.exp(-z["tlogit"])))
             maxnon.append(z["maxnon"])
-            tl.append(z["tlogit"])
-            emb.append(z["emb"])
         self.fid, self.start = np.concatenate(fid), np.concatenate(start)
         self.P, self.maxnon = np.concatenate(P), np.concatenate(maxnon)
         self.off = np.r_[0, np.cumsum([len(s) for s in start])]
         self.flen = np.array([s.max() + 5 for s in start])
-        tag, name_ = HEAD.split("/")
-        head = Rescorer.load(INTERMEDIATE / "rescorer" / tag / f"{name_}.pt")
-        self.H = gate(head.predict(np.concatenate(emb)), np.concatenate(tl), GATE)
         self._load_birdnet()
 
     def _load_birdnet(self):
@@ -91,12 +83,11 @@ class Site:
         st = self.start[lo:hi]
         m = (st < a + d) & (st + 5 > a)
         cx = self.P[lo:hi][m].max(0) if m.any() else np.zeros(5)
-        hd = self.H[lo:hi][m].max(0) if m.any() else np.zeros(5)
         blo, bhi = self.bn_off[fid], self.bn_off[fid + 1]
         bs = self.bn_start[blo:bhi]
         mb = (bs < a + d) & (bs + 3 > a)
         bn = self.bn_P[blo:bhi][mb].max(0) if mb.any() else np.zeros(5)
-        return dict(cx_p=cx.round(4).tolist(), bn_p=bn.round(4).tolist(), hd_p=hd.round(4).tolist(),
+        return dict(cx_p=cx.round(4).tolist(), bn_p=bn.round(4).tolist(),
                     hour=round(float(self.hours(fid, a)), 2))
 
 
@@ -212,19 +203,12 @@ def build_site(s, rng, alloc, control_rows=None):
         for b, g in only.assign(b=bin_edges(only.p, edges)).groupby("b"):
             pk.take(g, alloc["bn_only_per_bin"][code], f"bn_{code}_only_p{edges[int(b)]:.2f}-{min(edges[int(b) + 1], 1):.2f}")
     flagged = Near(np.r_[cx.fid, bn.fid], np.r_[cx.start, bn.start])
-    for k, code in enumerate(CODES):  # heads: top-scoring windows nobody else flags
-        n_top = 300
-        top = np.argsort(-s.H[:, k])[: n_top * 8]
-        c = pd.DataFrame(dict(fid=s.fid[top], focal=s.start[top], dur=5.0, sc=s.H[top, k]))
-        c = thin(c[[not flagged(r.fid, r.focal, 6) for r in c.itertuples()]], 6).head(n_top)
-        pk.take(c, alloc["hd"][code], f"hd_{code}")
     for k, code in enumerate(CODES):  # just below the threshold
         m = (s.P[:, k] >= 0.03) & (s.P[:, k] < 0.1)
         c = pd.DataFrame(dict(fid=s.fid[m], focal=s.start[m], dur=5.0))
         c = c[[not flagged(r.fid, r.focal, 6) for r in c.itertuples()]]
         pk.take(c, alloc["nt"][code], f"nt_{code}")
-    head_hi = np.array([np.quantile(s.H[:, k], 0.995) for k in range(5)])
-    quiet = (s.P.max(1) < 0.03) & (s.H <= head_hi).all(1)
+    quiet = s.P.max(1) < 0.03
     ts = s.start
     for hb, (h0, h1) in HOUR_BINS.items():
         hrs = np.array([s.hours(f, t) for f, t in zip(s.fid[quiet][::7], ts[quiet][::7])])
@@ -245,14 +229,13 @@ ALLOC = {
         bn_bins=[0.1, 0.2, 0.5, 1.01],
         bn_agree={"borowl": 8, "norgos": 10, "brdowl": 30, "flaowl": 10, "grgowl": 5},
         bn_only_per_bin={"borowl": 10, "norgos": 10, "brdowl": 30, "flaowl": 12, "grgowl": 6},
-        hd={"borowl": 30, "norgos": 30, "brdowl": 30, "flaowl": 30, "grgowl": 30},
         nt={"borowl": 30, "norgos": 30, "brdowl": 20, "flaowl": 20, "grgowl": 15},
         rnd={"night": 40, "dawn": 40, "day": 30, "dusk": 40}, ctl=12),
     "other": dict(
         cx_bins={c: [0.1, 0.4, 1.01] for c in CODES}, cx_per_bin={c: 10 for c in CODES},
         bn_bins=[0.1, 0.5, 1.01],
         bn_agree={c: 6 for c in CODES}, bn_only_per_bin={c: 8 for c in CODES},
-        hd={c: 12 for c in CODES}, nt={c: 5 for c in CODES},
+        nt={c: 5 for c in CODES},
         rnd={"night": 8, "dawn": 8, "day": 8, "dusk": 8}, ctl=8),
 }
 

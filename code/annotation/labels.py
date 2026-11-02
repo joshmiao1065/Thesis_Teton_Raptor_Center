@@ -1,7 +1,7 @@
 """Read the labels collected by the annotation tool and join them with what the sampler knew.
 
 Each labeled item gets its stratum, the stratum's population size and the model scores at the focal
-window (``cx_<code>``, ``bn_<code>``, ``hd_<code>``). ``weight`` = stratum population / number of
+window (``cx_<code>``, ``bn_<code>``; ``hd_<code>`` for queues built with the retired rescorer heads). ``weight`` = stratum population / number of
 labeled items in that stratum, so weighted means estimate rates over the whole population of
 candidates of that stratum (repeat clips and practice items are excluded from the weighting).
 """
@@ -36,7 +36,8 @@ def load_labels(folder, labeler=None):
         for k, code in enumerate(CODES):
             row[f"cx_{code}"] = it["hidden"]["cx_p"][k]
             row[f"bn_{code}"] = it["hidden"]["bn_p"][k]
-            row[f"hd_{code}"] = it["hidden"]["hd_p"][k]
+            if "hd_p" in it["hidden"]:
+                row[f"hd_{code}"] = it["hidden"]["hd_p"][k]
             row[f"is_{code}"] = code in r["species"]
         rows.append(row)
     df = pd.DataFrame(rows)

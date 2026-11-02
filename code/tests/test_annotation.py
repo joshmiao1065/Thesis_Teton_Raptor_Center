@@ -31,7 +31,7 @@ def test_merge_events_uses_hop_and_keeps_the_best_window():
 
 def item(i, stratum):
     return dict(id=f"m{i}", kind="main", site="murie", rel="a.wav", clip=[0, 10], focal=[3, 8], stratum=stratum, pop=100, tier=1,
-                hidden=dict(cx_p=[0] * 5, bn_p=[0] * 5, hd_p=[0] * 5, hour=1.0))
+                hidden=dict(cx_p=[0] * 5, bn_p=[0] * 5, hour=1.0))
 
 
 def test_order_queue_interleaves_strata_adds_hidden_repeats_and_tiers():

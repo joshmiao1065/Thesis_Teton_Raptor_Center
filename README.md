@@ -11,18 +11,17 @@ site, and can they be reduced without losing performance at other sites and on b
 1. Score every 5 s window (1 s hop) of the recordings with ConvNeXT (and every 3 s window with
    BirdNET v2.4) and characterise the detections.
 2. Test candidate explanations with controlled experiments (for example the 8 kHz band limit).
-3. Train small "rescorer" heads on the frozen embeddings, using calls mixed into real background
-   noise, and compare methods at equal false-alarm rates on held-out days, held-out sites and a
-   synthetic benchmark. A gate on the original model's probability keeps the heads from learning
-   background shortcuts.
+3. Retrain the classifier's last layer on the frozen embeddings, using expert-verified detections
+   and random unlabeled background as negatives, and compare it with the original decision rule on
+   held-out recording nights.
 
 ## Layout (`code/`)
 | Folder | Contents |
 |---|---|
-| `data_processing/` | audio loading and resampling, call-in-background mixtures, path configuration |
+| `data_processing/` | audio loading and resampling, call-in-background mixtures, path configuration, loading of the per-window features |
 | `models/` | model loading and batched preprocessing |
-| `evaluation/` | window scoring (ConvNeXT and BirdNET), event building, overview / band-limit / gallery notebooks, model-free acoustic diagnostics (band SNR, tonality, pulse regularity) |
-| `training/` | rescorer heads, training scripts, evaluation notebooks (cross-site, benchmark, gated); a zero-training discriminant-direction gate on frozen embeddings, with nested cross-validation for non-cherry-picked threshold selection; six-class softmax heads (five targets + "other"), zero-shot from the pretrained layer or trained, with optional warm start and L2-SP, or the pretrained layer itself fine-tuned under the six-way softmax or the original per-class sigmoid loss (target rows only or the whole layer) |
+| `evaluation/` | window scoring (ConvNeXT and BirdNET), per-window feature extraction (embedding, target logits) with the baseline input pipeline, event building, overview / band-limit / gallery notebooks, model-free acoustic diagnostics (band SNR, tonality, pulse regularity) |
+| `training/` | a zero-training discriminant-direction gate on frozen embeddings, with nested cross-validation for non-cherry-picked threshold selection; last-layer heads trained on expert-verified detections: the pretrained target rows fine-tuned under the original per-class sigmoid with a masked loss, or a new softmax layer over the targets plus "other" |
 | `annotation/` | human-labelling tool: stratified sampling of what to label, a local web app (spectrogram, playback, hotkeys, reference and practice sets), label loading with inclusion weights |
 | `analysis/` | plotting helpers |
 | `environments/` | pinned `requirements-*.txt` (main and BirdNET venvs) and `birdnet_gpu.sh` (CUDA library path for BirdNET on a GPU) |

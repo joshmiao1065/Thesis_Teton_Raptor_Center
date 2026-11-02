@@ -7,6 +7,7 @@ CODE = Path(__file__).resolve().parents[1]
 ROOT = Path(os.environ.get("THESIS_ROOT", CODE.parent))
 INTERMEDIATE = ROOT / "intermediate"
 RESULTS = ROOT / "results"
+FEATURES = INTERMEDIATE / "features_baseline"  # per-site ConvNeXT window features (evaluation.extract_features)
 
 _cfg_file = CODE / "local_paths.json"
 _cfg = json.loads(_cfg_file.read_text()) if _cfg_file.exists() else {}

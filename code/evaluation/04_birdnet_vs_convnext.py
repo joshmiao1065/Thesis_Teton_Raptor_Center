@@ -36,9 +36,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from data_processing.features import CODES, DAYS, load_region
 from data_processing.paths import INTERMEDIATE, KALEIDOSCOPE
 from evaluation.birdnet_compare import load_birdnet
-from training.rescorer import CODES, DAYS, Rescorer, gate, load_region
 
 plt.rcParams.update({"figure.dpi": 100, "axes.grid": True, "grid.alpha": 0.3})
 BN = INTERMEDIATE / "birdnet_murie"
@@ -55,7 +55,7 @@ bn.insert(0, "start_s", np.concatenate(starts)); bn.insert(0, "file", files)
 bn["top1_all"] = np.concatenate(top1_bn); bn["top1_all_p"] = np.concatenate(top1p_bn)
 print(f"BirdNET: {bn.file.nunique()} files, {len(bn):,} windows of 3 s ({len(bn) * 3 / 3600:.1f} h)")
 
-cx = load_region("murie")  # ConvNeXT logits, 1 s hop
+cx = load_region("murie", keys=["start_s", "tlogit", "maxnon"])  # ConvNeXT logits, 1 s hop
 Pc = 1 / (1 + np.exp(-cx["tlogit"]))
 print(f"ConvNeXT: {len(set(cx['file']))} files, {len(Pc):,} windows")
 
@@ -131,7 +131,7 @@ pd.DataFrame(rows).round(3)
 # ## 3. Manually confirmed barred-owl calls (35 on held-out days)
 # Flagged time per hour is measured on the held-out days (0410 to 0415). Barred owls call often there,
 # so the low-rate end of the curve is limited by real calls in the "negative" audio (as in the
-# earlier notebooks). Heads use the multi-site rescorer (`m_all_raw`), with and without the gate.
+# earlier notebooks).
 
 # %%
 held = DAYS["val"] + DAYS["test"]
@@ -186,11 +186,6 @@ results = {
 if len(list((INTERMEDIATE / "birdnet_murie_1s").glob("*.npz"))) == 198:  # BirdNET with 1 s hop (overlap 2 s), like ConvNeXT
     b1 = load_birdnet("birdnet_murie_1s")
     results["BirdNET p, 1 s hop"] = curve(b1.file.to_numpy(), b1.start_s.to_numpy(), 3, b1[f"p_{CODES[k]}"].to_numpy(), RATES)
-for hn in ("hard_lin", "hard_mlp"):
-    h = Rescorer.load(INTERMEDIATE / "rescorer" / "m_all_raw" / f"{hn}.pt")
-    S = h.predict(cx["emb"])
-    results[f"ConvNeXT head {hn}"] = curve(cx["file"], cx["start_s"], 5, S[:, k], RATES)
-    results[f"ConvNeXT head {hn} + gate"] = curve(cx["file"], cx["start_s"], 5, gate(S, cx["tlogit"], 0.001)[:, k], RATES)
 res = pd.DataFrame(results, index=RATES).rename_axis("flagged s/h")
 ax = res.plot(marker="o", figsize=(8, 4.5), logx=True)
 ax.set_ylabel(f"recall of the {len(calls)} manual barred calls"); ax.set_ylim(0, 1.02); plt.show()
@@ -198,25 +193,24 @@ res.round(2)
 
 # %% [markdown]
 # ## Reading the results
-# **What the executed numbers say (Murie, 193 h).**
+# **What the executed numbers say (Murie, 193 h; ConvNeXT features from the baseline input pipeline).**
 # * **The rule is not the explanation.** Restricting ConvNeXT to the top-1 among the five targets does
-#   not lower its boreal rate (7.4 to 11.7 flagged windows/h); BirdNET flags 0.2/h under either rule.
+#   not lower its boreal rate (7.0 to 10.4 flagged windows/h); BirdNET flags 0.2/h under either rule.
 #   The boreal gap between the models is a model difference, roughly 12x or more even allowing for
 #   ConvNeXT's overlapping windows.
-# * **Agreement.** Barred owl: 92% of ConvNeXT's barred windows have BirdNET p > 0.1 (median 0.85).
-#   Boreal: only 7% (median 0.001), and goshawk 27%. In the other direction, 68% of BirdNET's
-#   boreal and 67% of its goshawk windows are also ConvNeXT detections, so BirdNET's few boreal and
+# * **Agreement.** Barred owl: 90% of ConvNeXT's barred windows have BirdNET p > 0.1 (median 0.82).
+#   Boreal: only 8% (median 0.001), and goshawk 33%. In the other direction, 66% of BirdNET's
+#   boreal and 62% of its goshawk windows are also ConvNeXT detections, so BirdNET's few boreal and
 #   goshawk detections are a subset of ConvNeXT's, not the reverse. BirdNET being insensitive to
 #   boreal owls is an alternative reading, so this is supporting evidence, not proof.
-# * **BirdNET's own barred windows.** 60% of its 1,326 barred windows (p > 0.1) have ConvNeXT
+# * **BirdNET's own barred windows.** 59% of its 1,326 barred windows (p > 0.1) have ConvNeXT
 #   p < 0.1. Whether those are real calls or BirdNET false positives cannot be settled without labels.
 # * **Recall on the 35 confirmed calls.** At equal flagged time, BirdNET reaches recall 0.37 at 1 s/h,
-#   0.83 at 5 s/h and 1.0 at 10 s/h; ConvNeXT probability 0.14, 0.57 and 0.94; the Murie-trained
-#   heads are no better than ConvNeXT's probability here (the gate makes no difference for barred).
+#   0.83 at 5 s/h and 1.0 at 10 s/h; ConvNeXT probability 0.11, 0.57 and 0.94.
 # * **1 s hop.** Scoring BirdNET with a 1 s hop (like ConvNeXT) lowers its curve (recall 0.26, 0.43, 0.69
 #   and 0.97 at 1, 2, 5 and 10 flagged s/h) because overlapping windows flag more audio per call. It
-#   stays above ConvNeXT's probability (0.14, 0.17, 0.57, 0.94) by about 0.1 at 2 to 7 s/h, which is
-#   about 4 of the 35 calls: part of BirdNET's earlier lead was window granularity, not all of it.
+#   stays above ConvNeXT's probability (0.11, 0.17, 0.57, 0.94) by 0.12 to 0.26 at 2 to 7 s/h, which is
+#   about 4 to 9 of the 35 calls: part of BirdNET's earlier lead was window granularity, not all of it.
 # * **Caveat.** ConvNeXT windows are 5 s and BirdNET's 3 s, so one call costs ConvNeXT at least 5 s of
 #   flagged time and BirdNET 3 s. Real barred calls inside the "negative" audio inflate every rate
 #   equally. There are 35 calls, so one call is 0.03.

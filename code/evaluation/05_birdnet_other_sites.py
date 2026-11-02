@@ -17,17 +17,16 @@
 # # 05 BirdNET and ConvNeXT at the other sites
 #
 # Notebook 04 compared the models on Murie. Here BirdNET (3 s windows) is scored on the other sites
-# and compared with ConvNeXT (5 s windows, 1 s hop) and the rescorer heads:
+# and compared with ConvNeXT (5 s windows, 1 s hop):
 # 1. How often does each rule flag windows at each site?
 # 2. On the confirmed calls of the site's species (goshawk at Taylor, great gray at Riverview), which
 #    method finds more at the same amount of flagged audio? Thresholds are set on **Murie held-out
-#    days** (a site where these species are not expected) and transferred, as in the earlier notebooks.
-#    Heads are the Murie-only head (`v2`) and the leave-one-site-out multi-site head, both gated.
-# 3. Does BirdNET agree that the ConvNeXT detections at Butler North, and the great-gray head's
-#    ungated misfires there, are noise?
+#    days** (a site where these species are not expected) and transferred.
+# 3. Does BirdNET agree with the ConvNeXT detections at Butler North?
 #
 # Rates are seconds of flagged audio per hour; "recall" is the share of confirmed calls overlapped by
-# a flagged second.
+# a flagged second. Both models are compared on the same recordings: BirdNET was run on the files that were
+# on disk before the Riverview and Butler North recordings were completed, so ConvNeXT is restricted to those files.
 
 # %%
 import matplotlib.pyplot as plt
@@ -35,25 +34,21 @@ import numpy as np
 import pandas as pd
 from IPython.display import display
 
-from data_processing.paths import INTERMEDIATE
+from data_processing.features import CODES, DAYS, load_region
 from evaluation.birdnet_compare import Timeline, load_birdnet, manual_calls, overlap_max
-from training.rescorer import CODES, DAYS, Rescorer, gate, load_region
 
 plt.rcParams.update({"figure.dpi": 100, "axes.grid": True, "grid.alpha": 0.3})
 SITES = ["murie", "taylor", "riverview", "butler"]
 cx, bn = {}, {}
 for s in SITES:
-    cx[s] = load_region(s)
     bn[s] = load_birdnet(f"birdnet_{s}")
-    print(f"{s}: ConvNeXT {len(cx[s]['tlogit']):,} windows, BirdNET {len(bn[s]):,} windows of 3 s")
+    c = load_region(s, keys=["start_s", "tlogit", "maxnon"])
+    keep = np.isin(c["file"], bn[s].file.unique())
+    cx[s] = {k: v[keep] for k, v in c.items()}
+    print(f"{s}: {bn[s].file.nunique()} files with both models ({len(cx[s]['file']) / 3600:.1f} h of "
+          f"{len(c['file']) / 3600:.1f} h); ConvNeXT {keep.sum():,} windows, BirdNET {len(bn[s]):,} windows of 3 s")
 P = {s: 1 / (1 + np.exp(-cx[s]["tlogit"])) for s in SITES}
 LEN = {s: pd.Series(cx[s]["start_s"]).groupby(cx[s]["file"]).max().add(5).to_dict() for s in SITES}
-
-
-def head(tag, site, gated=True):
-    h = Rescorer.load(INTERMEDIATE / "rescorer" / tag / "hard_mlp.pt")
-    S = h.predict(cx[site]["emb"])
-    return gate(S, cx[site]["tlogit"], 0.001) if gated else S
 
 # %% [markdown]
 # ## 1. Flagged rate per site and rule (windows per hour of audio, p > 0.1)
@@ -102,8 +97,6 @@ for site, (pat, prefix, k) in CASES.items():
     scores = {}
     for name, (sc, ff, ss, dur) in methods.items():
         scores[name] = {s: (ff(s), ss(s), sc(s), dur) for s in ("murie", site)}
-    for tag, label in (("v2", "head, Murie-only"), (f"m_loso_{site}_raw", "head, site held out")):
-        scores[label + " + gate"] = {s: (cx[s]["file"], cx[s]["start_s"], head(tag, s)[:, k], 5) for s in ("murie", site)}
     for name, d in scores.items():
         fm, sm, scm, dur = d["murie"]
         hm = np.isin([f[:4] for f in fm], held)
@@ -129,10 +122,8 @@ res.pivot_table(index=["site", "murie_rate"], columns="method", values="recall")
 res.pivot_table(index=["site", "murie_rate"], columns="method", values="site_rate").round(1)
 
 # %% [markdown]
-# ## 3. Butler North: is what the models flag there noise?
-# For each ConvNeXT baseline detection we take BirdNET's probability of the same species; for the
-# windows the ungated great-gray head flags with score above 0.87 (the failure found earlier) we look
-# at BirdNET and ConvNeXT probabilities of great gray.
+# ## 3. Butler North: does BirdNET agree with ConvNeXT's detections?
+# For each ConvNeXT baseline detection we take BirdNET's probability of the same species.
 
 # %%
 s = "butler"
@@ -147,13 +138,6 @@ for k, c in enumerate(CODES):
         rows.append(dict(species=c, convnext_detections=int(m.sum()), birdnet_p_gt_0_1=float((at > 0.1).mean()), birdnet_median_p=float(np.median(at))))
 print("ConvNeXT baseline detections at Butler North and BirdNET's probability of the same species")
 display(pd.DataFrame(rows).round(3))
-
-Hu = head("v2", s, gated=False)[:, 1]
-mis = Hu > 0.87
-at = overlap_max(cx[s]["file"][mis][::20], cx[s]["start_s"][mis][::20], 5, bn[s].file.to_numpy(), bn[s].start_s.to_numpy(), 3, Pb[:, 1])
-print(f"ungated great-gray head > 0.87: {mis.sum():,} of {len(mis):,} windows ({100 * mis.mean():.1f}%); on a 1 in 20 sample "
-      f"BirdNET great-gray p > 0.1 in {100 * (at > 0.1).mean():.1f}%, median {np.median(at):.4f}; "
-      f"ConvNeXT p median {np.median(P[s][mis, 1]):.4f}")
 
 # %% [markdown]
 # ## Reading the results

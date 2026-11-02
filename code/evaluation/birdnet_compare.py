@@ -7,8 +7,8 @@ whether any flagged second overlaps it.
 import numpy as np
 import pandas as pd
 
+from data_processing.features import CODES
 from data_processing.paths import INTERMEDIATE, KALEIDOSCOPE
-from training.rescorer import CODES
 
 
 def load_birdnet(tag):
