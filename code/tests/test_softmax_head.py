@@ -1,32 +1,6 @@
 import numpy as np
-import torch
 
-from training.softmax_head import OTHER, train_head, train_pooled_head, zero_shot_probs
-
-
-def test_zero_shot_matches_full_softmax():
-    rng = np.random.default_rng(0)
-    W, b, X = rng.normal(size=(50, 8)), rng.normal(size=50), rng.normal(size=(7, 8))
-    tid = [3, 10, 0, 42, 7]
-    p = zero_shot_probs(X, W, b, tid)
-    z = X @ W.T + b
-    full = np.exp(z - z.max(1, keepdims=True))
-    full /= full.sum(1, keepdims=True)
-    assert np.allclose(p[:, :5], full[:, tid], atol=1e-5)
-    assert np.allclose(p.sum(1), 1, atol=1e-5)
-
-
-def test_warm_start_reproduces_sigmoid_before_training():
-    rng = np.random.default_rng(1)
-    W5, b5 = rng.normal(size=(5, 8)) * 0.1, rng.normal(size=5) - 4
-    X = rng.normal(size=(20, 8))
-    head = train_head(X, np.full(20, OTHER), init=(W5, b5), standardize=False, epochs=0)
-    z = X @ W5.T + b5
-    p = head.predict_proba(X)
-    # with the other logit at 0, softmax([z_k, 0, ...]) = sigmoid(z_k) when the remaining targets are negligible
-    k = z.argmax(1)
-    sig = 1 / (1 + np.exp(-z[np.arange(20), k]))
-    assert np.allclose(p[np.arange(20), k], sig, atol=0.05)
+from training.softmax_head import train_head, train_masked_rows
 
 
 def test_learns_separable_classes():
@@ -39,49 +13,42 @@ def test_learns_separable_classes():
         assert (head.predict_proba(X).argmax(1) == y).mean() > 0.95
 
 
-def test_pooled_head_starts_at_zero_shot():
-    rng = np.random.default_rng(3)
-    W, b, X = rng.normal(size=(40, 8)), rng.normal(size=40), rng.normal(size=(9, 8))
-    tid = [5, 1, 30, 12, 0]
-    for mode in ("rows", "full"):
-        head = train_pooled_head(X, np.full(9, OTHER), W, b, tid, mode=mode, epochs=0)
-        assert np.allclose(head.predict_proba(X), zero_shot_probs(X, W, b, tid), atol=1e-5)
+def test_masked_rows_start_at_pretrained_rows():
+    rng = np.random.default_rng(7)
+    W, b, X = rng.normal(size=(30, 8)), rng.normal(size=30), rng.normal(size=(10, 8))
+    rows = [4, 0, 17]
+    head = train_masked_rows(X, np.zeros((10, 3)), np.ones((10, 3)), W, b, rows, steps=0)
+    assert np.allclose(head.logits(X), X @ W[rows].T + b[rows], atol=1e-5)
 
 
-def test_pooled_rows_mode_keeps_non_target_rows():
-    rng = np.random.default_rng(4)
-    W, b = rng.normal(size=(30, 8)), rng.normal(size=30)
-    tid = [0, 1, 2, 3, 4]
-    y = rng.integers(0, 6, 300)
-    X = rng.normal(size=(300, 8)) + np.eye(8)[np.minimum(y, 7)] * 3
-    head = train_pooled_head(X, y, W, b, tid, mode="rows", epochs=5, batch=32, lr=1e-2)
-    net = head.net
-    assert np.allclose(net.wr.numpy(), W[5:]) and np.allclose(net.br.numpy(), b[5:])
-    assert not np.allclose(net.wt.detach().numpy(), W[:5])
+def test_masked_rows_mask_blocks_learning():
+    rng = np.random.default_rng(8)
+    W, b = rng.normal(size=(10, 8)) * 0.1, np.zeros(10)
+    X = rng.normal(size=(200, 8))
+    Y = np.ones((200, 2))
+    M = np.zeros((200, 2)); M[:, 0] = 1  # only class 0 is ever said anything about
+    head = train_masked_rows(X, Y, M, W, b, [3, 6], steps=200, batch=32, lr=3e-2, l2sp=0.0)
+    w = head.net.w.detach().numpy()
+    assert np.allclose(w[1], W[6]) and not np.allclose(w[0], W[3])
+    assert (head.logits(X)[:, 0] > 0).mean() > 0.9
 
 
-def test_pooled_full_mode_learns():
-    rng = np.random.default_rng(5)
-    W, b = rng.normal(size=(30, 16)) * 0.1, np.zeros(30)
-    centers = rng.normal(size=(6, 16)) * 4
-    y = rng.integers(0, 6, 600)
+def test_masked_rows_learns_separable_classes():
+    rng = np.random.default_rng(9)
+    W, b = np.zeros((5, 16)), np.zeros(5)
+    centers = rng.normal(size=(3, 16)) * 4
+    y = rng.integers(0, 3, 600)
     X = centers[y] + rng.normal(size=(600, 16))
-    head = train_pooled_head(X, y, W, b, [0, 1, 2, 3, 4], mode="full", epochs=20, batch=64, lr=3e-2, l2sp=0.0)
-    assert (head.predict_proba(X).argmax(1) == y).mean() > 0.9
+    Y = np.eye(3)[y]
+    head = train_masked_rows(X, Y, np.ones_like(Y), W, b, [0, 1, 2], steps=500, batch=64, lr=3e-2, l2sp=0.0)
+    assert (head.logits(X).argmax(1) == y).mean() > 0.95
 
 
-def test_pooled_sigmoid_objective_moves_only_target_rows():
-    rng = np.random.default_rng(6)
-    W, b = rng.normal(size=(30, 8)) * 0.1, rng.normal(size=30) - 3
-    tid = [0, 1, 2, 3, 4]
-    y = rng.integers(0, 6, 400)
-    X = rng.normal(size=(400, 8)) + np.eye(8)[np.minimum(y, 7)] * 3
-    head = train_pooled_head(X, y, W, b, tid, mode="rows", objective="sigmoid", epochs=10, batch=64, lr=3e-2,
-                             l2sp=0.0)
-    net = head.net
-    assert np.allclose(net.wr.numpy(), W[5:])
-    zt = (X @ net.wt.detach().numpy().T + net.bt.detach().numpy())
-    pos = y < 5
-    assert (zt[pos].argmax(1) == y[pos]).mean() > 0.8
-    rm = net.rest_max(torch.as_tensor(X, dtype=torch.float32)).numpy()
-    assert np.allclose(rm, (X @ W[5:].T + b[5:]).max(1), atol=1e-5)
+def test_train_head_other_class_count_and_steps():
+    rng = np.random.default_rng(10)
+    centers = rng.normal(size=(5, 16)) * 4
+    y = rng.integers(0, 5, 500)
+    X = centers[y] + rng.normal(size=(500, 16))
+    head = train_head(X, y, n_classes=5, steps=400, batch=64, lr=3e-3)
+    p = head.predict_proba(X)
+    assert p.shape == (500, 5) and (p.argmax(1) == y).mean() > 0.95
