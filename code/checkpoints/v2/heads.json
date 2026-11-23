@@ -1,0 +1,104 @@
+{
+ "release": "v2",
+ "base_model": "DBD-research-group/ConvNeXT-Base-BirdSet-XCL",
+ "input": "pooled 1024-d embedding of a 5 s window (1 s hop), 8 kHz field audio read with the baseline pipeline (channels averaged, librosa resampling to 32 kHz, 16-bit): evaluation.extract_features, key 'emb'",
+ "species": [
+  "flaowl",
+  "grgowl",
+  "norgos",
+  "brdowl"
+ ],
+ "score": "log-odds per species (models.heads.score); flag when score >= threshold",
+ "labels": "expert-verified detections (real call / not this species) from the earlier (training) nights of each site, plus unlabeled background windows as negatives",
+ "threshold_rules": {
+  "keep_recall": "highest threshold whose out-of-fold recall of real calls is at least that of the pretrained classifier's top-1 rule (top-1 over all classes is the species and p > 0.1) on the same calls (primary)",
+  "recall90": "highest threshold keeping at least 90 % of out-of-fold real calls",
+  "equal_rate": "threshold at which the head flags as many unlabeled training-night windows per hour as the top-1 rule does at the same sites"
+ },
+ "heads": {
+  "sigmoid-rows": {
+   "internal_name": "A",
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "files": [
+    "sigmoid-rows_seed0.safetensors",
+    "sigmoid-rows_seed1.safetensors",
+    "sigmoid-rows_seed2.safetensors"
+   ],
+   "training": {
+    "init": "pretrained rows of the four species",
+    "loss": "per-class sigmoid, masked to the species each window has a verdict for",
+    "steps": 3000,
+    "batch": 256,
+    "lr": 0.0003,
+    "l2sp": 0.001,
+    "background": "random unlabeled windows, per site as many as its training labels"
+   },
+   "thresholds_logodds": {
+    "keep_recall": {
+     "flaowl": -0.042218402,
+     "grgowl": -0.093861446,
+     "norgos": -3.7205262,
+     "brdowl": 1.0997684
+    },
+    "recall90": {
+     "flaowl": 1.3835393,
+     "grgowl": -0.013648525,
+     "norgos": -7.519992,
+     "brdowl": -1.21689
+    },
+    "equal_rate": {
+     "flaowl": 4.859375,
+     "grgowl": 2.115234375,
+     "norgos": -3.327125072479248,
+     "brdowl": 3.525390625
+    }
+   }
+  },
+  "softmax-other": {
+   "internal_name": "B",
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "files": [
+    "softmax-other_seed0.safetensors",
+    "softmax-other_seed1.safetensors",
+    "softmax-other_seed2.safetensors"
+   ],
+   "training": {
+    "init": "new",
+    "loss": "5-way softmax (four species + other) on standardised embeddings",
+    "steps": 1000,
+    "batch": 256,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "background": "unlabeled windows where every pretrained target p < 0.05, per site as many as its training labels"
+   },
+   "thresholds_logodds": {
+    "keep_recall": {
+     "flaowl": 0.11465001,
+     "grgowl": 2.7425194,
+     "norgos": -1.5550596,
+     "brdowl": 0.91142964
+    },
+    "recall90": {
+     "flaowl": 2.8980289,
+     "grgowl": 2.7774487,
+     "norgos": -7.3309207,
+     "brdowl": -1.529422
+    },
+    "equal_rate": {
+     "flaowl": 7.25,
+     "grgowl": 4.19140625,
+     "norgos": 1.6533437967300415,
+     "brdowl": 5.046875
+    }
+   }
+  }
+ }
+}
