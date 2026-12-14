@@ -1,4 +1,4 @@
-# Retrained last layers, release v2
+# Retrained last layers, release v2.1
 
 Linear heads on the frozen pooled embedding of
 [ConvNeXT-Base-BirdSet-XCL](https://huggingface.co/DBD-research-group/ConvNeXT-Base-BirdSet-XCL). They score four
@@ -28,15 +28,16 @@ baseline` on 8 kHz recordings (channels averaged, librosa resampling to 32 kHz, 
 a 1 s hop).
 
 ## Training
-- **Labels:** expert-verified detections (real call of species k / not species k) from the earlier nights of each
-  site (the later nights were held out for evaluation). Unlabeled windows of the same nights serve as background negatives.
+- **Labels:** expert-verified detections (real call of species k / not species k) from every recorded night of each
+  site. Unlabeled windows of the same nights serve as background negatives. (Release v2 used only the earlier nights;
+  each species has calls on only a few nights, so v2.1 trains on all of them.)
   - `sigmoid-rows`: random windows.
   - `softmax-other`: only windows where every pretrained target probability is below 0.05.
-- **Settings:** chosen by inner cross-validation over nights, recorded in `heads.json`.
+- **Settings:** as in v2 (chosen by cross-validation over nights), recorded in `heads.json`.
   - `sigmoid-rows`: 3,000 steps, batch 256, lr 3e-4.
   - `softmax-other`: 1,000 steps, batch 256, lr 1e-3, weight decay 1e-4.
-- **Thresholds:** in log-odds, chosen before any held-out score existed. Each comes from the out-of-fold scores of
-  the training nights (5 folds by night), under one of three rules:
+- **Thresholds:** in log-odds, from out-of-fold scores (5 folds grouped by recording, so a head never scores a
+  recording it trained on), under one of three rules:
   - `keep_recall` (primary): keep the recall of the pretrained classifier's top-1 rule (top-1 over all classes is
     the species and p > 0.1).
   - `recall90`: keep 90 % of the real calls.
@@ -45,7 +46,9 @@ a 1 s hop).
 ## Limitations
 - Each species' confirmed training calls come from a single recording site, and the heads respond to that site's
   background spectrum as well as to the call. Check them before use with another recorder or habitat.
-- There are few confirmed goshawk calls, so the goshawk scores are the least reliable.
+- There are few confirmed goshawk calls (one site, three nights), so the goshawk scores are the least reliable.
+- No night or site was held out, so no measured performance comes with these heads; the thresholds come from
+  recordings of the same nights and sites, which may be optimistic elsewhere.
 - `softmax-other` can pass other raptors and woodpeckers as goshawk.
 
 ## License

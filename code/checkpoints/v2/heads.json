@@ -1,5 +1,5 @@
 {
- "release": "v2",
+ "release": "v2.1",
  "base_model": "DBD-research-group/ConvNeXT-Base-BirdSet-XCL",
  "input": "pooled 1024-d embedding of a 5 s window (1 s hop), 8 kHz field audio read with the baseline pipeline (channels averaged, librosa resampling to 32 kHz, 16-bit): evaluation.extract_features, key 'emb'",
  "species": [
@@ -9,11 +9,12 @@
   "brdowl"
  ],
  "score": "log-odds per species (models.heads.score); flag when score >= threshold",
- "labels": "expert-verified detections (real call / not this species) from the earlier (training) nights of each site, plus unlabeled background windows as negatives",
+ "labels": "expert-verified detections (real call / not this species) from every night of each site, plus unlabeled background windows as negatives",
+ "threshold_scores": "out-of-fold scores, 5 folds grouped by recording",
  "threshold_rules": {
   "keep_recall": "highest threshold whose out-of-fold recall of real calls is at least that of the pretrained classifier's top-1 rule (top-1 over all classes is the species and p > 0.1) on the same calls (primary)",
   "recall90": "highest threshold keeping at least 90 % of out-of-fold real calls",
-  "equal_rate": "threshold at which the head flags as many unlabeled training-night windows per hour as the top-1 rule does at the same sites"
+  "equal_rate": "threshold at which the head flags as many unlabeled windows per hour as the top-1 rule does at the same sites"
  },
  "heads": {
   "sigmoid-rows": {
@@ -39,22 +40,22 @@
    },
    "thresholds_logodds": {
     "keep_recall": {
-     "flaowl": -0.042218402,
-     "grgowl": -0.093861446,
-     "norgos": -3.7205262,
-     "brdowl": 1.0997684
+     "flaowl": 0.57434994,
+     "grgowl": 2.7328954,
+     "norgos": 2.2354288,
+     "brdowl": 0.78498316
     },
     "recall90": {
-     "flaowl": 1.3835393,
-     "grgowl": -0.013648525,
-     "norgos": -7.519992,
-     "brdowl": -1.21689
+     "flaowl": 2.148113,
+     "grgowl": 3.0086682,
+     "norgos": -1.7838622,
+     "brdowl": -1.2686023
     },
     "equal_rate": {
-     "flaowl": 4.859375,
-     "grgowl": 2.115234375,
-     "norgos": -3.327125072479248,
-     "brdowl": 3.525390625
+     "flaowl": 4.6640625,
+     "grgowl": 4.0390625,
+     "norgos": 2.572265625,
+     "brdowl": 3.0390625
     }
    }
   },
@@ -81,22 +82,22 @@
    },
    "thresholds_logodds": {
     "keep_recall": {
-     "flaowl": 0.11465001,
-     "grgowl": 2.7425194,
-     "norgos": -1.5550596,
-     "brdowl": 0.91142964
+     "flaowl": 1.2742435,
+     "grgowl": 4.52223,
+     "norgos": 5.0956583,
+     "brdowl": 0.8550515
     },
     "recall90": {
-     "flaowl": 2.8980289,
-     "grgowl": 2.7774487,
-     "norgos": -7.3309207,
-     "brdowl": -1.529422
+     "flaowl": 3.1466799,
+     "grgowl": 4.729369,
+     "norgos": 0.36208093,
+     "brdowl": -1.6538415
     },
     "equal_rate": {
-     "flaowl": 7.25,
-     "grgowl": 4.19140625,
-     "norgos": 1.6533437967300415,
-     "brdowl": 5.046875
+     "flaowl": 6.39453125,
+     "grgowl": 5.43359375,
+     "norgos": 7.11328125,
+     "brdowl": 4.171875
     }
    }
   }
